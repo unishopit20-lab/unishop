@@ -4,3 +4,4 @@ Disallow: /api/
 Disallow: /dashboard.html
 
 Sitemap: https://unishopit.com/sitemap.xml
+Disallow: /admin

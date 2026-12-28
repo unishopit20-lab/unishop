@@ -83,3 +83,72 @@ Paid product orders show a Track goods panel in the customer workspace: order co
 ## Editing listings
 
 Vendors and service providers can edit their products and services from My listings: price changes, restocking (add to stock or set the total) and descriptions. Price changes apply to new orders and bookings only.
+
+## Unishop Food
+
+Unishop Food is a multi-vendor food marketplace inside Unishop: `/food.html` (customers), `/food-dashboard.html` (vendors) and the **Food** section of the admin console. The backend is `src/food.ts`. Run its end-to-end check with `npm run test:food`.
+
+### What it reuses
+
+- **Accounts.** Customers order with their existing customer account. A food vendor is a Vendors and Brands account that applies for a food store; there is no separate food sign-up.
+- **Payments.** A food order is a record in the shared order ledger with `type: "food"`. It is paid through the same Paystack initialise, verify and signed-webhook path as goods, so a payment is only accepted after Paystack confirms the amount, currency and email, and a repeated webhook or page refresh never creates or pays a second order.
+- **Vendor ledger and payouts.** Food earnings appear in the vendor's existing Earnings view, bank account and withdrawals.
+- **Notifications.** In-app, email and push, through the existing notification channels. SMS and WhatsApp are not connected.
+
+### Launch decisions built in (section 16 of the brief)
+
+| Question | What is built | Where to change it |
+| --- | --- | --- |
+| Meals only, or groceries too? | Both, shown as separate tabs | Admin, Food, Categories (each category is "prepared meals" or "groceries") |
+| Who delivers? | The vendor delivers, or the customer picks up. Unishop riders are not used for food yet | Phase 2 |
+| One vendor per order? | Yes. The basket holds one vendor at a time | Phase 2 if split orders are wanted |
+| Payment gateway | Paystack, as for the rest of Unishop. No cash on delivery | |
+| Commission | 10% of the food subtotal by default. The vendor keeps the delivery fee | Admin, Food, Settings |
+| Service charge | ₦0 by default | Admin, Food, Settings |
+| Serviceable areas | A list of Uyo areas. Each vendor ticks the areas they deliver to | Admin, Food, Settings |
+| Vendor verification | Admin approval of every store; ID or certificate photos are optional | |
+
+These are defaults chosen so the feature works end to end. Confirm each with management before launch.
+
+### Order flow
+
+1. The customer picks items, portion size, extras and quantity, then chooses delivery (area and address) or pickup.
+2. The server prices the basket from the saved menu and shows items subtotal, delivery fee, service charge, discount and total. Prices sent by the browser are ignored. An order is refused if the vendor is closed, below the vendor's minimum, an item is unavailable, or the area is outside the vendor's delivery areas (the customer is told to choose pickup).
+3. The customer pays on Paystack. On return, the payment is verified with Paystack; the webhook is a second path.
+4. Statuses: Order placed, Payment confirmed, Accepted by vendor, Preparing, Ready for pickup, Out for delivery, Delivered, Completed, Cancelled. Delivery orders go Ready, Out for delivery, Delivered. Pickup orders go Ready for pickup, Collected. Preparation status and delivery status are stored separately. Every change records the time and who made it (customer, vendor, admin or system).
+5. The customer taps **Received** to complete the order and can leave a star rating and comment. If they do not, the order completes by itself after the configured number of hours (24 by default; 0 switches this off), or an admin can complete it.
+
+### Settlement
+
+Vendor share = food subtotal − commission + delivery fee. It is held until the order is completed, then sent automatically to the vendor's saved bank account, or left in Earnings to withdraw if no account is saved. The vendor's Sales tab lists gross sales, commission, delivery fee and net for every order, with its settlement status. Referral discounts are paid by Unishop and do not reduce the vendor's share.
+
+### Cancellation and refunds
+
+- The customer can cancel a paid order until the vendor accepts it.
+- The vendor can reject a new order, or cancel one they accepted before it is ready. A reason is required and the customer sees it.
+- An admin can cancel any paid order that is not yet completed.
+- Every cancellation of a paid order creates a full refund that is owed. The order leaves the vendor's ledger at once. In Admin, Food, Orders the admin either sends the refund through Paystack (marked refunded when Paystack's `refund.processed` webhook arrives) or records a refund made another way. Cancellations and refunds are written to Admin activity.
+- A completed order cannot be cancelled in the app; handle disputes by phone or email and refund outside the system.
+
+### Admin instructions
+
+Open the admin console and choose **Food**.
+
+- **Vendors**: approve, ask for corrections, reject, suspend, reactivate, or mark as Featured. New stores stay hidden until approved.
+- **Orders**: search by reference, customer, vendor or item; filter by status, payment, vendor and date; cancel, refund, or complete an order for the customer.
+- **Categories**: add, edit, reorder, deactivate, and move between prepared meals and groceries.
+- **Menu items**: hide a listing from customers (the vendor is told why) or show it again.
+- **Settings**: commission percentage, service charge, highest delivery fee, automatic completion hours, and the list of delivery areas. Changes apply to new orders only.
+
+### Vendor instructions
+
+1. Create or sign in to a Vendors and Brands account, then open **Food store** in the workspace menu (or `/food-dashboard.html`).
+2. Fill in the application: business details, logo and cover, opening hours, delivery areas and fee, preparation time. Wait for approval; if Unishop asks for a correction, edit and send it again.
+3. **Menu**: add items with photos, price or portion sizes, extras, ingredients and allergens. Untick **Available** when something runs out.
+4. **Orders**: accept or reject each new order, then move it through preparing, ready, out for delivery and delivered (or collected). Keep the page open; it checks for new orders every 20 seconds and you also get a notification.
+5. **Store settings**: edit hours, delivery settings and use **Temporarily closed** to stop new orders.
+6. **Sales**: today, 7-day and 30-day totals and the ledger. Add your bank account under Earnings in the main workspace.
+
+### Not in this release (phases 2 and 3 of the brief)
+
+Unishop rider assignment and live tracking, coupons and vendor promotions, meal combos, scheduled orders, vendor replies to reviews, favourite vendors, a one-tap reorder, SMS or WhatsApp notifications, split multi-vendor checkout, subscriptions and loyalty.

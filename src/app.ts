@@ -17,6 +17,7 @@ import { z } from 'zod';
 import { detectContactInfo } from './chatGuard';
 import { NotificationInput, adminEmail, getVapidPublicKey, sendAdminMessage, sendAdminPhone, sendEmail, sendPush } from './notifications';
 import { serviceCategories, serviceNicheNames, currentNiche } from './serviceCategories';
+import { registerFood } from './food';
 
 dotenv.config();
 
@@ -47,7 +48,7 @@ const dispatchSignInEnabled = () => process.env.DISPATCH_SIGNIN_ENABLED !== 'fal
 const trackingSteps = [{ key: 'awaiting-pickup', label: 'Order confirmed' }, { key: 'collected', label: 'Collected from seller' }, { key: 'on-dispatch', label: 'On dispatch' }, { key: 'delivered', label: 'At your doorstep' }] as const;
 type Role = typeof roles[number];
 type User = { id: string; name: string; username?: string; email: string; role: Role; businessName?: string; position?: string; placeOfOperation?: string; aboutMe?: string; profileImage?: string; ceoImage?: string; teamImages?: string[]; niche?: string; payoutAccount?: { recipientCode: string; bankName: string; accountName: string; accountLast4: string; accountNumber?: string }; passwordHash: string; createdAt: string; emailVerified?: boolean; otpCode?: string; otpExpiresAt?: number; lastLoginAt?: string; failedLoginCount?: number; suspendedAt?: string; suspensionReason?: string; resetTokenHash?: string; resetExpiresAt?: number; ninEncrypted?: string; ninLast4?: string; ninSubmittedAt?: string; ninStatus?: 'pending' | 'verified' | 'failed'; ninVerifiedAt?: string; ninNote?: string; referralCode?: string; referredBy?: string; referralWelcomeUsed?: boolean; referralRewarded?: boolean; referralCredits?: number; termsAcceptedAt?: string; termsVersion?: string; phone?: string; };
-type MarketplaceState = { users: User[]; orders: any[]; bookings: any[]; serviceListings: any[]; sellerProducts: any[]; reviews: any[]; payouts: any[]; auditLogs: any[]; notifications: any[]; pushSubscriptions: any[]; conversations: any[]; chatMessages: any[]; shortLikes?: Record<string, string[]>; sentMails?: any[] };
+type MarketplaceState = { users: User[]; orders: any[]; bookings: any[]; serviceListings: any[]; sellerProducts: any[]; reviews: any[]; payouts: any[]; auditLogs: any[]; notifications: any[]; pushSubscriptions: any[]; conversations: any[]; chatMessages: any[]; shortLikes?: Record<string, string[]>; sentMails?: any[]; foodVendors?: any[]; foodItems?: any[]; foodCategories?: any[]; foodSettings?: Record<string, any> };
 type ApiError = Error & { status?: number };
 const accessTokenCookieName = 'unishop-access';
 const refreshTokenCookieName = 'unishop-refresh';
@@ -307,7 +308,7 @@ if (process.env.NODE_ENV === 'production' && !process.env.MARKETPLACE_DATA_PATH)
 function loadState(): MarketplaceState {
   try {
     const parsed = JSON.parse(fs.readFileSync(dataPath, 'utf8'));
-    return { users: parsed.users || [], orders: parsed.orders || [], bookings: parsed.bookings || [], serviceListings: parsed.serviceListings || [], sellerProducts: parsed.sellerProducts || [], reviews: parsed.reviews || [], payouts: parsed.payouts || [], auditLogs: parsed.auditLogs || [], notifications: parsed.notifications || [], pushSubscriptions: parsed.pushSubscriptions || [], conversations: parsed.conversations || [], chatMessages: parsed.chatMessages || [], shortLikes: parsed.shortLikes || {}, sentMails: parsed.sentMails || [] };
+    return { users: parsed.users || [], orders: parsed.orders || [], bookings: parsed.bookings || [], serviceListings: parsed.serviceListings || [], sellerProducts: parsed.sellerProducts || [], reviews: parsed.reviews || [], payouts: parsed.payouts || [], auditLogs: parsed.auditLogs || [], notifications: parsed.notifications || [], pushSubscriptions: parsed.pushSubscriptions || [], conversations: parsed.conversations || [], chatMessages: parsed.chatMessages || [], shortLikes: parsed.shortLikes || {}, sentMails: parsed.sentMails || [], foodVendors: parsed.foodVendors || [], foodItems: parsed.foodItems || [], foodCategories: parsed.foodCategories || [], foodSettings: parsed.foodSettings || {} };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     return { users: [], orders: [], bookings: [], serviceListings: [], sellerProducts: [], reviews: [], payouts: [], auditLogs: [], notifications: [], pushSubscriptions: [], conversations: [], chatMessages: [], shortLikes: {} };
@@ -532,9 +533,12 @@ function orderItemImage(order: any, item: any) {
   return resolveImage(product?.image);
 }
 
+// Goods orders are tracked by the Unishop delivery team. Service bookings and food orders follow their own flows.
+const isGoodsOrder = (order: any) => order.type !== 'service' && order.type !== 'food';
+
 function safeOrder(order: any) {
   const { email, phone, address, customerName, userId, authorizationUrl, accessCode, balanceReferences, balanceKobo, settlementLines, sellerDispatchContributionNaira, riderSettlementNaira, ...publicOrder } = order;
-  return { ...publicOrder, tracking: order.type === 'service' ? undefined : trackingOf(order), items: publicOrder.items.map(({ sellerUserId, ...item }: any) => ({ ...item, image: orderItemImage(order, item) })) };
+  return { ...publicOrder, tracking: isGoodsOrder(order) ? trackingOf(order) : undefined, items: publicOrder.items.map(({ sellerUserId, ...item }: any) => ({ ...item, image: orderItemImage(order, item) })) };
 }
 
 async function paystackRequest(endpoint: string, body?: Record<string, unknown>) {
@@ -565,6 +569,8 @@ function adjustStockForOrder(order: any) {
 async function completePayment(reference: string, payment: any) {
   const order = state.orders.find((item) => item.reference === reference || (Array.isArray(item.balanceReferences) && item.balanceReferences.includes(reference)));
   if (!order) return undefined;
+  // A cancelled order is never brought back to life by a late or repeated payment notice.
+  if (order.cancelledAt) return order;
   const isBalance = reference !== order.reference;
   const expectedKobo = isBalance ? order.balanceKobo : order.amountKobo;
   if (payment.status !== 'success' || payment.currency !== 'NGN' || Number(payment.amount) !== expectedKobo) return order;
@@ -592,7 +598,8 @@ async function completePayment(reference: string, payment: any) {
     order.orderStatus = 'confirmed';
     order.settlementStatus = 'held';
     order.paidAt = new Date().toISOString();
-    if (order.type !== 'service') { order.trackingStatus = 'awaiting-pickup'; order.trackingEvents = [{ status: 'awaiting-pickup', at: order.paidAt }]; }
+    if (isGoodsOrder(order)) { order.trackingStatus = 'awaiting-pickup'; order.trackingEvents = [{ status: 'awaiting-pickup', at: order.paidAt }]; }
+    if (payment.channel) order.paymentChannel = String(payment.channel).slice(0, 40);
     if (order.bookingId) {
       const booking = state.bookings.find((item) => item.id === order.bookingId);
       if (booking) {
@@ -619,7 +626,7 @@ async function completePayment(reference: string, payment: any) {
       }
     }
     saveState();
-    notifyOrderPaid(order);
+    if (order.type === 'food') foodHooks.onPaid(order); else notifyOrderPaid(order);
   }
   return order;
 }
@@ -919,6 +926,7 @@ app.post('/api/payments/webhook', express.raw({ type: 'application/json', limit:
   try {
     const event = JSON.parse(rawBody.toString('utf8'));
     if (event.event === 'charge.success' && event.data?.reference) await completePayment(event.data.reference, event.data);
+    foodHooks.onWebhook(event);
     if (['transfer.success', 'transfer.failed', 'transfer.reversed'].includes(event.event) && event.data?.reference) {
       const payout = state.payouts.find((item) => item.reference === event.data.reference);
       if (payout) {
@@ -1017,6 +1025,13 @@ app.get('/api/app-downloads', (_request: Request, response: Response) => {
 });
 
 app.get('/dashboard', (_request, response) => response.redirect('/dashboard.html'));
+// The admin console is a separate service (the admin/ folder). The site footer links here and this sends the
+// visitor on to it. Set ADMIN_APP_URL to the console's address; on a developer machine it defaults to port 4173.
+app.get('/admin', (_request: Request, response: Response) => {
+  const target = (process.env.ADMIN_APP_URL || (process.env.NODE_ENV === 'production' ? '' : 'http://localhost:4173')).trim();
+  if (!/^https?:\/\//.test(target)) return response.status(404).type('text/plain').send('The admin console address is not set. Add ADMIN_APP_URL to the marketplace service variables.');
+  response.redirect(target);
+});
 
 app.get('/api/health', (_request, response) => response.json({ status: 'ok', payments: paystackSecret ? 'configured' : 'not-configured', storage: process.env.MARKETPLACE_DATA_PATH ? 'persistent-path' : 'ephemeral' }));
 app.post('/api/admin/login', (request: Request, response: Response) => {
@@ -1183,7 +1198,7 @@ app.get('/api/admin/users/:id/nin', (request: Request, response: Response) => {
 });
 app.patch('/api/admin/orders/:reference/tracking', (request: Request, response: Response) => {
   const admin = requireAdmin(request);
-  const order = state.orders.find((item) => item.reference === request.params.reference && item.type !== 'service');
+  const order = state.orders.find((item) => item.reference === request.params.reference && isGoodsOrder(item));
   if (!order || order.paymentStatus !== 'paid') fail(404, 'Paid product order not found.');
   const next = request.body?.status;
   const nextIndex = trackingSteps.findIndex((step) => step.key === next);
@@ -1441,12 +1456,13 @@ app.get('/api/dashboard', (request: Request, response: Response) => {
   }
   if (user.role === 'seller') {
     const products = state.sellerProducts.filter((product) => product.userId === user.id);
-    const orders = state.orders.filter((order) => order.paymentStatus === 'paid' && order.items.some((item: any) => item.sellerUserId === user.id));
+    // Food orders are handled in the vendor's food store console, not in the goods order list.
+    const orders = state.orders.filter((order) => order.type !== 'food' && order.paymentStatus === 'paid' && order.items.some((item: any) => item.sellerUserId === user.id));
     const grossSales = orders.reduce((sum, order) => sum + order.items.filter((item: any) => item.sellerUserId === user.id).reduce((sub: number, item: any) => sub + item.lineTotal, 0), 0);
     return response.json({ role: user.role, user: cleanUser(user), products, orders: orders.map((order) => ({ ...safeOrder({ ...order, items: order.items.filter((item: any) => item.sellerUserId === user.id) }), yourTotalNaira: order.items.filter((item: any) => item.sellerUserId === user.id).reduce((sub: number, item: any) => sub + item.lineTotal, 0) })), ...payoutMetrics, metrics: { productCount: products.length, orderCount: orders.length, grossSales, ...payoutMetrics } });
   }
   if (user.role === 'dispatch') {
-    const jobs = state.orders.filter((order) => order.type !== 'service' && order.paymentStatus === 'paid' && (!order.dispatchRiderId || order.dispatchRiderId === user.id));
+    const jobs = state.orders.filter((order) => isGoodsOrder(order) && order.paymentStatus === 'paid' && (!order.dispatchRiderId || order.dispatchRiderId === user.id));
     const completed = jobs.filter((order) => order.deliveryStatus === 'delivered' && order.dispatchRiderId === user.id);
     const earnings = completed.reduce((sum, order) => sum + (order.riderSettlementNaira || order.dispatchFeeNaira || 0), 0);
     const riderJobs = jobs.map((order) => {
@@ -2470,6 +2486,13 @@ app.get('/api/orders/:reference', (request: Request, response: Response) => {
   const user = authenticatedUser(request);
   if (order.userId && order.userId !== user?.id) fail(403, 'Sign in to view this order.');
   response.json({ order: safeOrder(order) });
+});
+
+const foodHooks = registerFood(app, {
+  state, saveState, fail, asyncRoute, requireUser, authenticatedUser, requireAdmin, auditAction, notifyUser, notifyAdmin, isMediaRef, paystackRequest,
+  paystackConfigured: () => Boolean(paystackSecret),
+  publicBase: () => callbackUrl.replace(/\/\?payment=return$/, ''),
+  rewardPreview, releaseSettlement, payOutReleasedOrder, safeOrder
 });
 
 app.use('/api', (request: Request, _response: Response, next: NextFunction) => next(Object.assign(new Error(`API route not found: ${request.method} ${request.path}`), { status: 404 })));

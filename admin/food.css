@@ -1,0 +1,18 @@
+.food-tabs{display:flex;gap:4px;flex-wrap:wrap;margin:0 0 10px}
+.food-tab{min-height:34px;padding:0 13px;border:1px solid var(--line);border-radius:3px;background:var(--white);color:var(--ink);font-size:11px;font-weight:700}
+.food-tab.active{border-color:var(--forest);background:var(--forest);color:#fff}
+.food-filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+.food-filters .search-box{width:auto;flex:1 1 180px}
+.food-filters .food-select{flex:0 1 170px}
+.food-date{display:flex;align-items:center;gap:6px;font-size:10px;color:var(--muted)}
+.food-date .search-box{flex:none;width:140px}
+.food-actions{display:flex;flex-direction:column;align-items:flex-start;gap:5px}
+.food-settings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;max-width:760px}
+.food-settings label{display:grid;gap:5px;font-size:11px;font-weight:700}
+.food-settings .search-box{width:100%}
+.food-settings textarea{padding:9px;border:1px solid #dce3db;border-radius:3px;background:var(--white);color:var(--ink);font:12px/1.5 'Segoe UI',sans-serif}
+.food-settings .food-wide{grid-column:1/-1}
+.food-settings .button{justify-self:start}
+.data-table td small{display:block}
+.data-table td details{margin-top:4px}
+@media(max-width:700px){.food-settings{grid-template-columns:1fr}}

@@ -1,6 +1,6 @@
 const tokenKey = 'unishop-admin-token';
 const pageSize = 50;
-const labels = { overview: 'Marketplace overview', users: 'Accounts', orders: 'Orders', bookings: 'Bookings', listings: 'Listings', payouts: 'Payouts', audit: 'Admin activity', chats: 'Chats', mail: 'Send mail', sent: 'Sent mail' };
+const labels = { overview: 'Marketplace overview', users: 'Accounts', orders: 'Orders', bookings: 'Bookings', listings: 'Listings', payouts: 'Payouts', audit: 'Admin activity', chats: 'Chats', mail: 'Send mail', sent: 'Sent mail', food: 'Unishop Food' };
 const descriptions = {
   users: 'Review customer, seller, service provider and dispatch accounts. Suspensions delist sellers/providers and block their access.',
   orders: 'Marketplace order ledger, including customer, items, payment and delivery details.',
@@ -206,6 +206,7 @@ async function navigate(view) {
     if (view === 'overview') await loadOverview();
     else if (view === 'mail') await loadMail();
     else if (view === 'sent') await loadSentMail();
+    else if (view === 'food') await loadFood();
     else await loadRecords();
   } catch (error) {
     document.querySelector('#main-content').innerHTML = `<div class="empty-note">${escapeHtml(error.message)}</div>`;

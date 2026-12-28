@@ -1056,6 +1056,10 @@ authForm.addEventListener('submit', async (event) => {
     localStorage.setItem('unishop-token', sessionToken);
     localStorage.setItem('unishop-last-username', credentials.username.trim().toLowerCase());
     localStorage.setItem('unishop-user', JSON.stringify(currentUser));
+    // Pages such as Unishop Food send people here to sign in, then expect them back.
+    const returnTo = sessionStorage.getItem('unishop-return');
+    sessionStorage.removeItem('unishop-return');
+    if (returnTo && /^\/[a-z0-9-]+\.html/i.test(returnTo)) { window.location.assign(returnTo); return; }
     closeAuth();
     loadReward();
     showToast(`Welcome${registering ? ' to Unishop' : ' back'}, ${currentUser.name}.`);

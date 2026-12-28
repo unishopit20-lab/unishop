@@ -369,6 +369,8 @@ function renderDashboard() {
   document.querySelector('#welcome-title').textContent = `${roleLabels[dashboardData.role]} workspace`;
   document.querySelector('#today-label').textContent = new Intl.DateTimeFormat('en-NG', { dateStyle: 'full' }).format(new Date());
   document.querySelector('#profile-nav-link').hidden = !['seller', 'provider', 'dispatch'].includes(dashboardData.role);
+  document.querySelector('#food-store-link').hidden = dashboardData.role !== 'seller';
+  document.querySelector('#food-orders-link').hidden = dashboardData.role !== 'customer';
   const seller = dashboardData.role === 'seller';
   document.querySelector('#listing-nav-label').textContent = seller ? 'Products' : dashboardData.role === 'provider' ? 'Service portfolio' : dashboardData.role === 'dispatch' ? 'Delivery area' : dashboardData.role === 'admin' ? 'Marketplace' : 'Orders';
   document.querySelector('#activity-nav-label').textContent = dashboardData.role === 'provider' ? 'Bookings & reviews' : dashboardData.role === 'dispatch' ? 'Delivery jobs' : dashboardData.role === 'seller' ? 'Orders' : dashboardData.role === 'admin' ? 'Operations' : 'Bookings';
